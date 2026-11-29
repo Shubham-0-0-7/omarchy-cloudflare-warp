@@ -1,0 +1,111 @@
+#!/bin/bash
+# Helper for the Cloudflare WARP bar widget.
+#
+#   warp status       Print a one-line JSON status object
+#   warp connect      Connect, wait briefly for the tunnel, print status
+#   warp disconnect   Disconnect, print status
+#   warp toggle       Connect when disconnected, otherwise disconnect
+#
+# Status object:
+#   {"installed":bool,"service":bool,"registered":bool,"status":"...","reason":"..."}
+# status is one of: NotInstalled, ServiceStopped, Unregistered, Connected,
+# Connecting, Disconnected, Error (or another state reported by warp-cli).
+
+set -uo pipefail
+
+CLI_TIMEOUT=6
+
+emit() {
+  jq -cn \
+    --argjson installed "$1" \
+    --argjson service "$2" \
+    --argjson registered "$3" \
+    --arg status "$4" \
+    --arg reason "${5:-}" \
+    '{installed: $installed, service: $service, registered: $registered, status: $status, reason: ($reason | .[0:200])}'
+}
+
+cli() {
+  timeout "$CLI_TIMEOUT" warp-cli "$@" </dev/null
+}
+
+# Prints "<status>\t<reason>" from warp-cli, or fails.
+read_status() {
+  local raw
+  raw=$(cli -j status 2>/dev/null) || return 1
+  jq -r '
+    [ (.status // "Unknown" | tostring),
+      (.reason // "" | if type == "object" then (keys[0] // "") elif type == "string" then . else "" end) ]
+    | @tsv
+  ' <<<"$raw" 2>/dev/null
+}
+
+status() {
+  if ! command -v warp-cli >/dev/null 2>&1; then
+    emit false false false NotInstalled
+    return
+  fi
+
+  if ! systemctl is-active --quiet warp-svc.service; then
+    emit true false false ServiceStopped
+    return
+  fi
+
+  if ! cli -j registration show >/dev/null 2>&1; then
+    emit true true false Unregistered
+    return
+  fi
+
+  local line state reason
+  if ! line=$(read_status) || [[ -z $line ]]; then
+    emit true true true Error "warp-cli did not answer"
+    return
+  fi
+  IFS=$'\t' read -r state reason <<<"$line"
+  emit true true true "$state" "$reason"
+}
+
+current_state() {
+  status | jq -r '.status'
+}
+
+wait_for() {
+  local want="$1" tries="$2" state
+  for ((i = 0; i < tries; i++)); do
+    state=$(current_state)
+    [[ $state == "$want" ]] && return 0
+    sleep 0.5
+  done
+  return 1
+}
+
+connect() {
+  cli connect >/dev/null 2>&1 || true
+  wait_for Connected 20 || true
+  status
+}
+
+disconnect() {
+  cli disconnect >/dev/null 2>&1 || true
+  wait_for Disconnected 10 || true
+  status
+}
+
+toggle() {
+  case "$(current_state)" in
+    Connected | Connecting) disconnect ;;
+    Disconnected) connect ;;
+    *) status ;;
+  esac
+}
+
+case "${1:-status}" in
+  status) status ;;
+  connect) connect ;;
+  disconnect) disconnect ;;
+  toggle) toggle ;;
+  *)
+    echo "usage: warp {status|connect|disconnect|toggle}" >&2
+    exit 2
+    ;;
+esac

@@ -1,0 +1,12 @@
+{
+  "tooltip.connected": "WARP connected. Click to disconnect, right-click to update",
+  "tooltip.disconnected": "WARP disconnected. Click to connect",
+  "tooltip.connecting": "WARP connecting…",
+  "tooltip.disconnecting": "WARP disconnecting…",
+  "tooltip.notInstalled": "WARP is not installed. Click to set it up",
+  "tooltip.serviceStopped": "WARP service is not running. Click to start it",
+  "tooltip.unregistered": "WARP is not registered on this device. Click to set it up",
+  "tooltip.error": "WARP is not responding. Right-click to repair",
+  "tooltip.checking": "Checking WARP…",
+  "tooltip.other": "WARP: %1"
+}

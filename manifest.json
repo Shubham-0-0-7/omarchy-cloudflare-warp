@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.shubham-0-0-7.cloudflare-warp",
+  "name": "Cloudflare WARP",
+  "version": "1.0.0",
+  "author": "Shubham Chhatbar",
+  "license": "MIT",
+  "description": "One-click Cloudflare WARP connect and disconnect from the Omarchy bar, with a guided installer that works on aarch64 (Apple Silicon) and x86_64.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Cloudflare WARP",
+    "description": "Left click connects or disconnects WARP. Right click installs, repairs, or updates the WARP client.",
+    "category": "Network",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "refreshIntervalSec": 5
+    },
+    "schema": [
+      {
+        "key": "refreshIntervalSec",
+        "type": "integer",
+        "label": "Refresh interval (seconds)",
+        "min": 2,
+        "max": 3600,
+        "step": 1,
+        "defaultValue": 5
+      }
+    ]
+  }
+}
