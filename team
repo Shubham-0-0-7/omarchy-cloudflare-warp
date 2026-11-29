@@ -1,0 +1,38 @@
+#!/bin/bash
+# Join or switch a Cloudflare Zero Trust team.
+#
+# Replaces this device's WARP registration with one enrolled in the team you
+# name. The browser opens so you can sign in with your organization.
+
+set -euo pipefail
+
+PLUGIN_ID="io.github.shubham-0-0-7.cloudflare-warp"
+refresh_widget() { omarchy-shell "$PLUGIN_ID" refresh >/dev/null 2>&1 || true; }
+trap refresh_widget EXIT
+
+command -v warp-cli >/dev/null || { echo "WARP is not installed. Run setup first." >&2; exit 1; }
+
+current=$(timeout 5 warp-cli -j registration organization </dev/null 2>/dev/null | jq -r '.organization // empty' || true)
+[[ -n $current ]] && echo "Current Zero Trust team: $current"
+echo
+
+read -rp "Team name (the <team> in <team>.cloudflareaccess.com): " team
+team="${team%%.cloudflareaccess.com*}"
+team="${team##*://}"
+[[ $team =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,62}$ ]] || { echo "Invalid team name: $team" >&2; exit 1; }
+
+if timeout 5 warp-cli -j registration show </dev/null >/dev/null 2>&1; then
+  echo
+  echo "This deletes the current WARP registration on this device and enrolls it in '$team'."
+  read -rp "Continue? [y/N] " answer
+  [[ $answer =~ ^[Yy]$ ]] || { echo "Cancelled."; exit 130; }
+  warp-cli disconnect >/dev/null 2>&1 || true
+  warp-cli registration delete
+fi
+
+echo
+echo "Opening your browser to sign in to '$team'…"
+warp-cli registration new "$team"
+warp-cli connect
+sleep 2
+warp-cli status

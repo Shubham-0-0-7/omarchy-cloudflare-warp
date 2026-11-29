@@ -2,17 +2,19 @@
   "schemaVersion": 1,
   "id": "io.github.shubham-0-0-7.cloudflare-warp",
   "name": "Cloudflare WARP",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Shubham Chhatbar",
   "license": "MIT",
   "description": "One-click Cloudflare WARP connect and disconnect from the Omarchy bar, with a guided installer that works on aarch64 (Apple Silicon) and x86_64.",
-  "kinds": ["bar-widget"],
+  "kinds": [
+    "bar-widget"
+  ],
   "entryPoints": {
-    "barWidget": "BarWidget.qml"
+    "barWidget": "WarpPanel.qml"
   },
   "barWidget": {
     "displayName": "Cloudflare WARP",
-    "description": "Left click connects or disconnects WARP. Right click installs, repairs, or updates the WARP client.",
+    "description": "Click for status, mode, split tunnel and Zero Trust settings. Right-click connects or disconnects.",
     "category": "Network",
     "allowMultiple": false,
     "defaultSection": "right",

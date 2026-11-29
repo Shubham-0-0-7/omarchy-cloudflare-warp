@@ -1,12 +1,63 @@
 {
-  "tooltip.connected": "WARP connected. Click to disconnect, right-click to update",
-  "tooltip.disconnected": "WARP disconnected. Click to connect",
-  "tooltip.connecting": "WARP connecting…",
-  "tooltip.disconnecting": "WARP disconnecting…",
-  "tooltip.notInstalled": "WARP is not installed. Click to set it up",
-  "tooltip.serviceStopped": "WARP service is not running. Click to start it",
-  "tooltip.unregistered": "WARP is not registered on this device. Click to set it up",
-  "tooltip.error": "WARP is not responding. Right-click to repair",
-  "tooltip.checking": "Checking WARP…",
-  "tooltip.other": "WARP: %1"
+  "status.connected": "Connected",
+  "status.disconnected": "Disconnected",
+  "status.connecting": "Connecting",
+  "status.disconnecting": "Disconnecting",
+  "status.notInstalled": "Not installed",
+  "status.serviceStopped": "Service stopped",
+  "status.unregistered": "Not registered",
+  "status.error": "Not responding",
+  "status.checking": "Checking",
+  "unit.ms": "%1 ms",
+
+  "tooltip.setup": "WARP isn't set up yet. Click for one-click setup",
+  "tooltip.hint": "Click for details · Right-click to connect or disconnect",
+
+  "setup.NotInstalled": "The Cloudflare WARP client isn't installed. Setup builds it for this machine (aarch64 or x86_64), starts the service, registers this device, and connects.",
+  "setup.ServiceStopped": "The WARP service isn't running. Setup enables and starts it.",
+  "setup.Unregistered": "This device isn't registered with WARP yet. Setup registers it after you accept Cloudflare's terms.",
+  "setup.Error": "warp-cli isn't answering. Repair re-checks the install and restarts the service.",
+  "setup.button": "Set up WARP",
+  "setup.repairButton": "Repair WARP",
+
+  "account.free": "WARP (free)",
+  "account.plus": "WARP+",
+  "account.zeroTrust": "Zero Trust · %1",
+  "network.healthy": "Network healthy",
+  "network.degraded": "Network degraded",
+
+  "info.account": "Account",
+  "info.mode": "Mode",
+  "info.network": "Network",
+  "info.protocol": "Protocol",
+  "info.traffic": "Traffic",
+
+  "section.mode": "Mode",
+  "section.vnets": "Virtual networks",
+  "section.localNetwork": "Local network",
+  "section.splitExclude": "Split tunnel · these skip WARP",
+  "section.splitInclude": "Split tunnel · only these go through WARP",
+
+  "mode.warp": "Tunnel all traffic, DNS over UDP",
+  "mode.warp+doh": "Tunnel all traffic, DNS over HTTPS",
+  "mode.warp+dot": "Tunnel all traffic, DNS over TLS",
+  "mode.doh": "No tunnel, 1.1.1.1 over HTTPS",
+  "mode.dot": "No tunnel, 1.1.1.1 over TLS",
+  "mode.tunnel_only": "Tunnel traffic, leave DNS alone",
+  "mode.proxy": "SOCKS5/HTTPS proxy on localhost only",
+
+  "vnet.default": "(default)",
+  "local.title": "Allow local network access",
+  "local.on": "On · printers, NAS and dev boxes on this LAN are reachable",
+  "local.off": "Reach printers, NAS and dev boxes on this LAN",
+
+  "split.showAll": { "one": "Show all (%1)", "other": "Show all (%1)" },
+  "split.showLess": "Show less",
+
+  "action.connect": "Connect",
+  "action.disconnect": "Disconnect",
+  "action.joinTeam": "Join a Zero Trust team",
+  "action.changeTeam": "Change Zero Trust team",
+  "action.update": "Update or repair WARP",
+  "error.action": "warp-cli reported an error."
 }

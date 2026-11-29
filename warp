@@ -1,10 +1,15 @@
 #!/bin/bash
 # Helper for the Cloudflare WARP bar widget.
 #
-#   warp status       Print a one-line JSON status object
-#   warp connect      Connect, wait briefly for the tunnel, print status
-#   warp disconnect   Disconnect, print status
-#   warp toggle       Connect when disconnected, otherwise disconnect
+#   warp status             One-line JSON status (cheap; used by the bar icon)
+#   warp info               One-line JSON with everything the panel shows
+#   warp connect            Connect, wait briefly for the tunnel, print status
+#   warp disconnect         Disconnect, print status
+#   warp toggle             Connect when disconnected, otherwise disconnect
+#   warp mode <mode>        Set the operating mode (warp, warp+doh, doh, ...)
+#   warp vnet <id>          Switch Zero Trust virtual network
+#   warp local-network on|off
+#                           Allow or stop local network access (Zero Trust)
 #
 # Status object:
 #   {"installed":bool,"service":bool,"registered":bool,"status":"...","reason":"..."}
@@ -14,6 +19,7 @@
 set -uo pipefail
 
 CLI_TIMEOUT=6
+MODES="warp warp+doh doh dot warp+dot proxy tunnel_only"
 
 emit() {
   jq -cn \
@@ -27,6 +33,13 @@ emit() {
 
 cli() {
   timeout "$CLI_TIMEOUT" warp-cli "$@" </dev/null
+}
+
+# JSON output of a warp-cli command, or null when it fails or isn't JSON.
+cli_json() {
+  local out
+  out=$(cli -j "$@" 2>/dev/null) || { echo null; return; }
+  jq -ce '.' <<<"$out" 2>/dev/null || echo null
 }
 
 # Prints "<status>\t<reason>" from warp-cli, or fails.
@@ -65,6 +78,89 @@ status() {
   emit true true true "$state" "$reason"
 }
 
+info() {
+  local base
+  base=$(status)
+  if [[ $(jq -r '.registered' <<<"$base") != true ]]; then
+    echo "$base"
+    return
+  fi
+
+  local registration organization settings mode_switch tunnel vnet local_net split_ips split_hosts
+  registration=$(cli_json registration show)
+  organization=$(cli_json registration organization)
+  settings=$(cli_json settings list)
+  mode_switch=$(cli_json settings mode-switch-allowed)
+  split_ips=$(cli_json tunnel ip list)
+  split_hosts=$(cli_json tunnel host list)
+  vnet=$(cli_json vnet)
+  local_net=$(cli_json override local-network show)
+  if [[ $(jq -r '.status' <<<"$base") == Connected ]]; then
+    tunnel=$(cli_json tunnel stats)
+  else
+    tunnel=null
+  fi
+
+  jq -cn \
+    --argjson base "$base" \
+    --argjson registration "$registration" \
+    --argjson organization "$organization" \
+    --argjson settings "$settings" \
+    --argjson modeSwitch "$mode_switch" \
+    --argjson tunnel "$tunnel" \
+    --argjson vnet "$vnet" \
+    --argjson localNet "$local_net" \
+    --argjson splitIps "$split_ips" \
+    --argjson splitHosts "$split_hosts" '
+    def str($n): if . == null then "" else tostring | .[0:$n] end;
+    def num: if type == "number" then . else null end;
+
+    # warp-cli vnet output varies by version; accept any array of objects
+    # that carry an id and a name.
+    def vnets:
+      [ ($vnet // {}) | .. | arrays | .[]
+        | objects | select(has("id") and has("name"))
+        | { id: (.id | str(64)),
+            name: (.name | str(80)),
+            description: ((.comment // .description // "") | str(120)),
+            default: ((.default // .is_default_network // false) == true) } ] | .[0:50];
+    def activeVnet:
+      ($vnet // {}) | (.active_vnet_id // .active_vnet // .current // .active // null)
+      | if type == "object" then (.id // null) else . end | str(64);
+
+    ($organization.organization // "" | str(80)) as $org |
+    $base + {
+      account: {
+        type: ($registration.account.type // "" | str(40)),
+        organization: $org,
+        managed: ($registration.managed == true)
+      },
+      mode: ($settings.settings.operation_mode // "" | str(40)),
+      modeSwitchAllowed: ($modeSwitch.allowed != false),
+      tunnel: (if $tunnel == null then null else {
+        protocol: ($tunnel.protocol // "" | str(60)),
+        colo: ($tunnel.edge.colo // "" | str(8)),
+        latencyMs: ($tunnel.estimated_latency_ms | num),
+        loss: ($tunnel.estimated_loss | num),
+        sent: ($tunnel.bytes_sent | num),
+        received: ($tunnel.bytes_received | num)
+      } end),
+      vnets: vnets,
+      activeVnet: activeVnet,
+      localNetwork: {
+        available: ($org != "" and $localNet != null),
+        allowed: ($localNet.allowed == true)
+      },
+      split: {
+        mode: ($splitIps.mode // $splitHosts.mode // $settings.settings.split_tunnel_mode // "" | str(20)),
+        entries: (
+          [ ($splitHosts.hosts // [])[] | { value: ((.value // .host // .) | str(120)), description: (.description // "" | str(120)), kind: "host" } ]
+          + [ ($splitIps.routes // [])[] | { value: ((.value // .) | str(64)), description: (.description // "" | str(120)), kind: "ip" } ]
+        ) | .[0:200]
+      }
+    }'
+}
+
 current_state() {
   status | jq -r '.status'
 }
@@ -79,14 +175,27 @@ wait_for() {
   return 1
 }
 
+fail() {
+  echo "$*" >&2
+  exit 1
+}
+
+# Run a warp-cli command; on failure surface its message on stderr.
+run_cli() {
+  local out
+  if ! out=$(cli "$@" 2>&1); then
+    fail "$(head -c 300 <<<"$out")"
+  fi
+}
+
 connect() {
-  cli connect >/dev/null 2>&1 || true
+  run_cli connect
   wait_for Connected 20 || true
   status
 }
 
 disconnect() {
-  cli disconnect >/dev/null 2>&1 || true
+  run_cli disconnect
   wait_for Disconnected 10 || true
   status
 }
@@ -99,13 +208,40 @@ toggle() {
   esac
 }
 
+set_mode() {
+  local mode="${1:-}"
+  [[ " $MODES " == *" $mode "* ]] || fail "unknown mode: $mode"
+  run_cli mode "$mode"
+  info
+}
+
+set_vnet() {
+  local id="${1:-}"
+  [[ $id =~ ^[A-Za-z0-9._-]{1,64}$ ]] || fail "invalid virtual network id"
+  run_cli vnet "$id"
+  info
+}
+
+set_local_network() {
+  case "${1:-}" in
+    on) run_cli override local-network allow ;;
+    off) run_cli override local-network stop ;;
+    *) fail "usage: warp local-network on|off" ;;
+  esac
+  info
+}
+
 case "${1:-status}" in
   status) status ;;
+  info) info ;;
   connect) connect ;;
   disconnect) disconnect ;;
   toggle) toggle ;;
+  mode) set_mode "${2:-}" ;;
+  vnet) set_vnet "${2:-}" ;;
+  local-network) set_local_network "${2:-}" ;;
   *)
-    echo "usage: warp {status|connect|disconnect|toggle}" >&2
+    echo "usage: warp {status|info|connect|disconnect|toggle|mode <m>|vnet <id>|local-network on|off}" >&2
     exit 2
     ;;
 esac

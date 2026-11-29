@@ -21,8 +21,19 @@ Then click the cloud icon in the bar. If WARP is not set up yet, a terminal open
 
 | Action | Result |
 |---|---|
-| Left click | Connect / disconnect |
-| Right click | Install, update, or repair the WARP client (re-runs `setup`) |
+| Left click | Open the panel |
+| Right click | Quick connect / disconnect |
+
+The panel scrolls when its content is taller than the screen allows. It shows:
+
+- **Header**: status, Cloudflare data center, latency, and an on/off switch
+- **Details**: account (free, WARP+, or Zero Trust team), mode, network health, tunnel protocol, traffic
+- **Mode**: WARP, WARP + DoH, DNS only (DoH), Tunnel only, Local proxy
+- **Virtual networks** and **Local network access**: Zero Trust accounts only
+- **Split tunnel**: the routes and hosts that skip WARP (or the only ones that use it, in include mode)
+- **Join / change Zero Trust team** and **Update or repair WARP**
+
+When WARP is not installed, not running, or not registered, the panel shows a single **Set up WARP** button instead.
 
 | Icon | State |
 |---|---|
@@ -32,12 +43,15 @@ Then click the cloud icon in the bar. If WARP is not set up yet, a terminal open
 | Crossed-out cloud | Not installed, service stopped, or not registered |
 | Cloud with `!` | `warp-cli` not responding |
 
+Keyboard (panel open): `t` or Space toggles the connection, arrow keys scroll, Esc closes.
+
 IPC:
 
 ```bash
 omarchy-shell io.github.shubham-0-0-7.cloudflare-warp toggle
 omarchy-shell io.github.shubham-0-0-7.cloudflare-warp refresh
 omarchy-shell io.github.shubham-0-0-7.cloudflare-warp setup
+omarchy-shell io.github.shubham-0-0-7.cloudflare-warp open
 ```
 
 Setting (in `~/.config/omarchy/shell.json`): `refreshIntervalSec`, default `5`.
@@ -52,7 +66,8 @@ Setting (in `~/.config/omarchy/shell.json`): `refreshIntervalSec`, default `5`.
 
 ## Files
 
-- `BarWidget.qml`: the bar widget
-- `warp`: status / connect / disconnect / toggle helper; prints one-line JSON
+- `WarpPanel.qml`: the bar icon and panel
+- `warp`: helper around `warp-cli` (`status`, `info`, `connect`, `disconnect`, `toggle`, `mode`, `vnet`, `local-network`); prints one-line JSON
 - `setup`: installer / updater
+- `team`: join or switch a Zero Trust team (replaces the device registration after asking)
 - `i18n/en.json`: strings
