@@ -117,12 +117,26 @@ if [[ $upgraded -eq 1 ]] && systemctl is-active --quiet warp-svc.service; then
 fi
 sudo systemctl enable --now warp-svc.service
 
+# --- Terms of Service -----------------------------------------------------------
+
+# warp-cli refuses every command until this user has accepted Cloudflare's
+# Terms of Service, which it only asks for on a terminal. Let it ask here.
+tos_pending() {
+  timeout 5 warp-cli -j status </dev/null 2>&1 | grep -qi "terms of service"
+}
+
+if tos_pending; then
+  step "Cloudflare Terms of Service"
+  warp-cli status || true
+  tos_pending && die "The WARP Terms of Service were not accepted, so WARP can't be used. Run setup again to accept them."
+fi
+
 info "Waiting for warp-svc to answer"
 for _ in $(seq 1 30); do
   timeout 3 warp-cli -j status </dev/null >/dev/null 2>&1 && break
   sleep 1
 done
-timeout 3 warp-cli -j status </dev/null >/dev/null 2>&1 || die "warp-svc did not start. Check: journalctl -u warp-svc"
+timeout 3 warp-cli -j status </dev/null >/dev/null 2>&1 || die "warp-svc did not answer. Check: journalctl -u warp-svc"
 
 # --- Registration -------------------------------------------------------------
 

@@ -64,8 +64,13 @@ status() {
     return
   fi
 
-  if ! cli -j registration show >/dev/null 2>&1; then
-    emit true true false Unregistered
+  local registration
+  if ! registration=$(cli -j registration show 2>&1); then
+    if grep -qi "terms of service" <<<"$registration"; then
+      emit true true false Unregistered TermsNotAccepted
+    else
+      emit true true false Unregistered
+    fi
     return
   fi
 
