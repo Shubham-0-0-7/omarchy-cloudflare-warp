@@ -60,7 +60,7 @@ cd "$WORK/$PKG"
 srcinfo() { makepkg --printsrcinfo; }
 field() { srcinfo | sed -n "s/^[[:space:]]*$1 = //p"; }
 
-if [[ $DEB_ARCH == arm64 ]] && ! field arch | grep -qx aarch64; then
+if [[ $DEB_ARCH == arm64 ]] && ! grep -qx aarch64 <<<"$(field arch)"; then
   step "Adapting the package for aarch64"
 
   [[ $(field source | wc -l) -eq 1 ]] || die "Unexpected AUR PKGBUILD layout (more than one source). Please report this to the plugin author."
@@ -87,7 +87,7 @@ if [[ $DEB_ARCH == arm64 ]] && ! field arch | grep -qx aarch64; then
     -e "s/_amd64\.deb/_arm64.deb/g" \
     -e "s/^sha256sums=(.*)/sha256sums=('$sha')/" \
     PKGBUILD
-  field arch | grep -qx aarch64 || die "Could not patch the PKGBUILD architecture"
+  grep -qx aarch64 <<<"$(field arch)" || die "Could not patch the PKGBUILD architecture"
   [[ $(field sha256sums) == "$sha" ]] || die "Could not patch the PKGBUILD checksum"
 fi
 
@@ -117,26 +117,33 @@ if [[ $upgraded -eq 1 ]] && systemctl is-active --quiet warp-svc.service; then
 fi
 sudo systemctl enable --now warp-svc.service
 
+SOCKET=/run/cloudflare-warp/warp_service
+info "Waiting for warp-svc to start"
+for _ in $(seq 1 30); do
+  [[ -S $SOCKET ]] && systemctl is-active --quiet warp-svc.service && break
+  sleep 1
+done
+[[ -S $SOCKET ]] || die "warp-svc did not start. Check: journalctl -u warp-svc"
+
 # --- Terms of Service -----------------------------------------------------------
 
 # warp-cli refuses every command until this user has accepted Cloudflare's
 # Terms of Service, which it only asks for on a terminal. Let it ask here.
+# (Output is captured first: warp-cli exits non-zero here, and under pipefail
+# piping it straight into grep would always look like "no match".)
 tos_pending() {
-  timeout 5 warp-cli -j status </dev/null 2>&1 | grep -qi "terms of service"
+  local out
+  out=$(timeout 5 warp-cli -j status </dev/null 2>&1 || true)
+  grep -qi "terms of service" <<<"$out"
 }
 
 if tos_pending; then
   step "Cloudflare Terms of Service"
   warp-cli status || true
-  tos_pending && die "The WARP Terms of Service were not accepted, so WARP can't be used. Run setup again to accept them."
+  if tos_pending; then
+    die "The WARP Terms of Service were not accepted, so WARP can't be used. Run setup again to accept them."
+  fi
 fi
-
-info "Waiting for warp-svc to answer"
-for _ in $(seq 1 30); do
-  timeout 3 warp-cli -j status </dev/null >/dev/null 2>&1 && break
-  sleep 1
-done
-timeout 3 warp-cli -j status </dev/null >/dev/null 2>&1 || die "warp-svc did not answer. Check: journalctl -u warp-svc"
 
 # --- Registration -------------------------------------------------------------
 
