@@ -1,5 +1,7 @@
 # Cloudflare WARP for Omarchy
 
+![Cloudflare WARP panel](preview.png)
+
 One-click Cloudflare WARP from the Omarchy bar. It works on **aarch64 (Apple Silicon / Asahi)** and x86_64.
 
 It is not a wrapper around a separate VPN layer. The widget drives the official Cloudflare client (`warp-svc` / `warp-cli`) directly.
@@ -63,6 +65,35 @@ Setting (in `~/.config/omarchy/shell.json`): `refreshIntervalSec`, default `5`.
 ```bash
 ~/.config/omarchy/plugins/io.github.shubham-0-0-7.cloudflare-warp/setup --force
 ```
+
+## Uninstall
+
+Remove the plugin:
+
+```bash
+omarchy plugin remove io.github.shubham-0-0-7.cloudflare-warp
+```
+
+Optionally remove the WARP client too:
+
+```bash
+warp-cli disconnect
+warp-cli registration delete
+sudo systemctl disable --now warp-svc
+sudo pacman -Rns cloudflare-warp-bin
+rm -rf ~/.cache/omarchy-cloudflare-warp
+```
+
+## Dependencies and permissions
+
+- The Cloudflare WARP client (`cloudflare-warp-bin`, proprietary, Cloudflare's license), installed by `setup` from the AUR. On aarch64 the source is Cloudflare's official arm64 `.deb` from `pkg.cloudflareclient.com`.
+- `setup` uses `sudo` to install the package and enable `warp-svc`, and installs `base-devel`, `git`, `curl` and `jq` if they are missing.
+- Registering WARP requires accepting Cloudflare's Terms of Service; `warp-cli` asks you in the terminal.
+- The plugin never edits your configuration. The widget only calls `warp-cli`.
+
+## License
+
+MIT for this plugin. The WARP client itself is Cloudflare's software under its own terms.
 
 ## Files
 
