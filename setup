@@ -1,16 +1,21 @@
 #!/bin/bash
 # Install, update, or repair Cloudflare WARP on Omarchy.
 #
-# - Builds cloudflare-warp-bin from the AUR. On aarch64 (Apple Silicon), where
-#   the AUR package only lists x86_64, it switches the source to Cloudflare's
-#   official arm64 .deb and pins the SHA256 published in Cloudflare's own
-#   package index for that exact file.
+# - Builds cloudflare-warp-bin from the PKGBUILD template that ships with this
+#   plugin (pkg/PKGBUILD.in). No build script is downloaded or executed.
+# - Picks the newest WARP release from Cloudflare's apt repository and checks
+#   it end to end before anything is built:
+#     1. InRelease must carry a valid signature from Cloudflare's package key,
+#        whose fingerprint is pinned below and whose key ships in keys/.
+#     2. The Packages index must match the SHA256 listed in that signed file.
+#     3. The .deb must match the SHA256 listed in that index; makepkg enforces
+#        this when it downloads the file.
+#   Works the same on aarch64 (Apple Silicon) and x86_64.
 # - Enables the warp-svc system service.
-# - Registers this device with WARP if needed (you are shown Cloudflare's
-#   Terms of Service and asked to accept them).
-# - Connects.
+# - Lets warp-cli ask you to accept Cloudflare's Terms of Service, registers
+#   this device if needed, and connects.
 #
-# Safe to run again: it only rebuilds when the AUR has a newer version.
+# Safe to run again: it only rebuilds when Cloudflare has a newer version.
 #   setup           install / update / repair
 #   setup --force   rebuild and reinstall even if up to date
 
@@ -18,8 +23,11 @@ set -euo pipefail
 
 PLUGIN_ID="io.github.shubham-0-0-7.cloudflare-warp"
 PKG="cloudflare-warp-bin"
-AUR_URL="https://aur.archlinux.org/${PKG}.git"
 CF_REPO="https://pkg.cloudflareclient.com"
+CF_SUITE="resolute"
+CF_KEY_FINGERPRINT="C068A2B5771775193CBE1F2F6E2DD2174FA1C3BA"
+PLUGIN_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+CF_KEYRING="$PLUGIN_DIR/keys/cloudflare-pkg.gpg"
 WORK="${XDG_CACHE_HOME:-$HOME/.cache}/omarchy-cloudflare-warp"
 FORCE=0
 [[ ${1:-} == "--force" ]] && FORCE=1
@@ -37,61 +45,78 @@ case "$(uname -m)" in
   *) die "Unsupported architecture: $(uname -m). Cloudflare ships WARP for x86_64 and aarch64 only." ;;
 esac
 
+[[ -f $CF_KEYRING && -f $PLUGIN_DIR/pkg/PKGBUILD.in ]] || die "Plugin files are missing. Reinstall the plugin."
+
 # --- Build tools -------------------------------------------------------------
 
 missing=()
-command -v git >/dev/null || missing+=(git)
 command -v curl >/dev/null || missing+=(curl)
 command -v jq >/dev/null || missing+=(jq)
+command -v gpgv >/dev/null || missing+=(gnupg)
 command -v makepkg >/dev/null || missing+=(base-devel)
 if ((${#missing[@]})); then
   step "Installing build tools: ${missing[*]}"
   sudo pacman -S --needed --noconfirm "${missing[@]}"
 fi
 
-# --- Fetch and prepare the AUR package --------------------------------------
+# --- Verify Cloudflare's package index ----------------------------------------
 
-step "Fetching ${PKG} from the AUR"
+step "Checking Cloudflare's signed package index"
 rm -rf "$WORK"
-mkdir -p "$WORK"
-git clone --quiet --depth 1 "$AUR_URL" "$WORK/$PKG"
+mkdir -p "$WORK/gnupg" "$WORK/$PKG"
+chmod 700 "$WORK/gnupg"
+export GNUPGHOME="$WORK/gnupg"
+cd "$WORK"
+
+fetch() { curl -fsSL --proto '=https' --tlsv1.2 --max-time 60 --max-filesize 10485760 -o "$2" "$1"; }
+
+fetch "$CF_REPO/dists/$CF_SUITE/InRelease" InRelease || die "Could not download Cloudflare's package index."
+
+# Only the signed part of InRelease is used from here on.
+gpgv --keyring "$CF_KEYRING" --status-fd 3 --output Release InRelease 3>gpgv.status 2>/dev/null ||
+  die "Cloudflare's package index has no valid signature. Not installing."
+signer=$(awk '$2 == "VALIDSIG" { print $NF }' gpgv.status)
+[[ $signer == "$CF_KEY_FINGERPRINT" ]] || die "Package index was signed by an unexpected key ($signer). Not installing."
+info "Signature OK (Cloudflare key ${CF_KEY_FINGERPRINT:0:8}…${CF_KEY_FINGERPRINT: -8})"
+
+index_path="main/binary-$DEB_ARCH/Packages"
+index_sha=$(awk -v f="$index_path" '
+  /^[^ ]/ { in_sha = ($1 == "SHA256:") ; next }
+  in_sha && $3 == f { print $1; exit }
+' Release)
+[[ $index_sha =~ ^[0-9a-f]{64}$ ]] || die "Signed index does not list $index_path."
+
+fetch "$CF_REPO/dists/$CF_SUITE/$index_path" Packages || die "Could not download $index_path."
+echo "$index_sha  Packages" | sha256sum --quiet -c - || die "$index_path does not match the signed checksum. Not installing."
+
+# Newest cloudflare-warp release in the verified index: version, path, SHA256.
+latest=$(awk '
+  /^Package: /  { pkg = $2 }
+  /^Version: /  { ver = $2 }
+  /^Filename: / { file = $2 }
+  /^SHA256: /   { sha = $2 }
+  /^$/ { if (pkg == "cloudflare-warp") print ver "\t" file "\t" sha; pkg = ver = file = sha = "" }
+  END  { if (pkg == "cloudflare-warp") print ver "\t" file "\t" sha }
+' Packages | sort -t $'\t' -k1,1V | tail -n 1)
+IFS=$'\t' read -r pkgver deb_path deb_sha <<<"$latest"
+
+[[ $pkgver =~ ^[0-9]+(\.[0-9]+){1,4}$ ]] || die "Unexpected version in the package index: $pkgver"
+[[ $deb_path =~ ^pool/[A-Za-z0-9._/+-]+_${DEB_ARCH}\.deb$ && $deb_path != *..* ]] || die "Unexpected file in the package index: $deb_path"
+[[ $deb_sha =~ ^[0-9a-f]{64}$ ]] || die "Unexpected checksum in the package index."
+info "Latest release: $pkgver ($DEB_ARCH)"
+info "SHA256 $deb_sha"
+
+# --- Prepare the package --------------------------------------------------------
+
+sed -e "s|@PKGVER@|$pkgver|" \
+    -e "s|@DEB_URL@|$CF_REPO/$deb_path|" \
+    -e "s|@SHA256@|$deb_sha|" \
+    "$PLUGIN_DIR/pkg/PKGBUILD.in" > "$WORK/$PKG/PKGBUILD"
+cp "$PLUGIN_DIR/pkg/$PKG.install" "$WORK/$PKG/"
+! grep -qE '@(PKGVER|DEB_URL|SHA256)@' "$WORK/$PKG/PKGBUILD" || die "Could not prepare the PKGBUILD."
 cd "$WORK/$PKG"
 
-srcinfo() { makepkg --printsrcinfo; }
-field() { srcinfo | sed -n "s/^[[:space:]]*$1 = //p"; }
-
-if [[ $DEB_ARCH == arm64 ]] && ! grep -qx aarch64 <<<"$(field arch)"; then
-  step "Adapting the package for aarch64"
-
-  [[ $(field source | wc -l) -eq 1 ]] || die "Unexpected AUR PKGBUILD layout (more than one source). Please report this to the plugin author."
-  src_url=$(field source | sed 's/^[^:]*:://')
-  [[ $src_url == *_amd64.deb ]] || die "Unexpected AUR source URL: $src_url"
-
-  arm_url="${src_url%_amd64.deb}_arm64.deb"
-  codename=$(sed -n 's%.*/pool/\([^/]*\)/.*%\1%p' <<<"$arm_url")
-  filename="${arm_url#"$CF_REPO/"}"
-  [[ -n $codename && $filename != "$arm_url" ]] || die "Could not work out the Cloudflare repository for $arm_url"
-
-  info "Looking up the official checksum in Cloudflare's ${codename} arm64 index"
-  sha=$(curl -fsSL --max-time 30 "$CF_REPO/dists/$codename/main/binary-arm64/Packages" |
-    awk -v f="$filename" '
-      /^Filename: / { cur = $2 }
-      /^SHA256: / && cur == f { print $2; exit }
-      /^$/ { cur = "" }
-    ')
-  [[ $sha =~ ^[0-9a-f]{64}$ ]] || die "Cloudflare has not published an arm64 build for $(field pkgver) yet. Try again later."
-  info "SHA256 $sha"
-
-  sed -i \
-    -e "s/^arch=(.*)/arch=('x86_64' 'aarch64')/" \
-    -e "s/_amd64\.deb/_arm64.deb/g" \
-    -e "s/^sha256sums=(.*)/sha256sums=('$sha')/" \
-    PKGBUILD
-  grep -qx aarch64 <<<"$(field arch)" || die "Could not patch the PKGBUILD architecture"
-  [[ $(field sha256sums) == "$sha" ]] || die "Could not patch the PKGBUILD checksum"
-fi
-
-want="$(field pkgver)-$(field pkgrel)"
+want="$pkgver-1"
 have=$(pacman -Q "$PKG" 2>/dev/null | awk '{print $2}' || true)
 
 # --- Build and install --------------------------------------------------------
@@ -166,13 +191,9 @@ warp-cli status
 
 cat <<EOF
 
-WARP is ready. Click the cloud in the bar to connect or disconnect.
-Right-click it any time to update or repair the client.
-EOF
-if [[ $DEB_ARCH == arm64 ]]; then
-  cat <<EOF
+WARP is ready. Click the cloud in the bar for details, right-click to connect
+or disconnect. Update WARP from the panel's "Update or repair WARP" button.
 
-Note: yay/paru cannot update ${PKG} on aarch64 because the AUR package lists
-x86_64 only. Update WARP by right-clicking the bar icon instead.
+Note: this package shares its name with the AUR cloudflare-warp-bin. If yay or
+paru offer to "update" it, skip that and update from the panel instead.
 EOF
-fi

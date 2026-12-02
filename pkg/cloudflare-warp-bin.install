@@ -1,0 +1,13 @@
+# warp-svc needs CAP_NET_ADMIN to manage the tunnel interface and routes.
+
+post_install() {
+    setcap CAP_NET_ADMIN=+ei /usr/bin/warp-svc
+}
+
+post_upgrade() {
+    setcap CAP_NET_ADMIN=+ei /usr/bin/warp-svc
+}
+
+post_remove() {
+    echo "==> If warp-svc was enabled, disable it with: sudo systemctl disable warp-svc.service"
+}

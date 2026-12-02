@@ -1,0 +1,70 @@
+# Template for the cloudflare-warp-bin package that `setup` builds.
+#
+# This file ships with the plugin and is the only build script setup runs; it
+# never executes a PKGBUILD downloaded at install time. setup fills in the
+# @PLACEHOLDERS@ with values taken from Cloudflare's GPG-signed package index
+# (see setup), after validating each one against a strict pattern.
+#
+# Packaging steps adapted from the AUR cloudflare-warp-bin PKGBUILD
+# (https://aur.archlinux.org/packages/cloudflare-warp-bin), whose maintainers
+# and contributors are credited there.
+
+pkgname=cloudflare-warp-bin
+pkgver=@PKGVER@
+pkgrel=1
+pkgdesc="Cloudflare Warp Client"
+arch=('x86_64' 'aarch64')
+url="https://1.1.1.1"
+license=('unknown')
+depends=('at-spi2-core'
+         'ayatana-ido'
+         'cairo'
+         'curl'
+         'dbus'
+         'fontconfig'
+         'gdk-pixbuf2'
+         'glib2'
+         'glibc'
+         'gtk3'
+         'harfbuzz'
+         'hicolor-icon-theme'
+         'libayatana-appindicator'
+         'libayatana-indicator'
+         'libdbusmenu-glib'
+         'libepoxy'
+         'libgcc'
+         'libsoup3'
+         'libstdc++'
+         'nftables'
+         'nspr'
+         'nss'
+         'pango'
+         'tpm2-tss'
+         'webkit2gtk-4.1'
+         'zlib')
+makedepends=('chrpath')
+provides=('warp-cli' 'warp-diag' 'warp-svc')
+conflicts=('cloudflare-warp')
+options=('!strip')
+install="${pkgname}.install"
+source=("${pkgname}-${pkgver}.deb::@DEB_URL@")
+sha256sums=('@SHA256@')
+
+prepare() {
+    mkdir -p build
+    bsdtar -xzf data.tar.gz -C build
+
+    sed -e "s%ExecStart=/bin/warp-svc%ExecStart=/usr/bin/warp-svc%" \
+        -i build/lib/systemd/system/warp-svc.service
+    sed -e "s%ExecStart=/bin/warp-taskbar%ExecStart=/usr/bin/warp-taskbar%" \
+        -e "s%BindsTo=graphical-session.target%PartOf=graphical-session.target%" \
+        -i build/usr/lib/systemd/user/warp-taskbar.service
+
+    chrpath --delete build/usr/lib/warp/lib/{crashpad_handler,libdartjni.so}
+    chrpath --replace /usr/lib/warp/lib build/usr/lib/warp/lib/*plugin.so
+}
+
+package() {
+    cp -R build/{etc,usr} "${pkgdir}"
+    cp -R build/{bin,lib} "${pkgdir}/usr"
+}

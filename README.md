@@ -14,7 +14,10 @@ omarchy plugin add https://github.com/Shubham-0-0-7/omarchy-cloudflare-warp --en
 
 Then click the cloud icon in the bar. If WARP is not set up yet, a terminal opens and runs `setup`, which:
 
-1. Builds `cloudflare-warp-bin` from the AUR. On aarch64, the AUR package lists only x86_64, so setup switches the source to Cloudflare's official arm64 `.deb`. It pins the SHA256 published in Cloudflare's own package index (`pkg.cloudflareclient.com/dists/<codename>/main/binary-arm64/Packages`).
+1. Builds `cloudflare-warp-bin` from the PKGBUILD that ships with this plugin (`pkg/PKGBUILD.in`). Nothing downloaded at install time is executed. The `.deb` is Cloudflare's official build for your architecture (arm64 or amd64), checked like this:
+   - `InRelease` from `pkg.cloudflareclient.com` must carry a valid signature from Cloudflare's package key. The key ships in `keys/cloudflare-pkg.gpg`, and its fingerprint `C068 A2B5 7717 7519 3CBE 1F2F 6E2D D217 4FA1 C3BA` is pinned in `setup`.
+   - The `Packages` index must match the SHA256 in that signed file.
+   - The `.deb` must match the SHA256 in that index. `makepkg` checks this before building.
 2. Runs `sudo systemctl enable --now warp-svc`.
 3. Runs `warp-cli registration new` if this device is not registered yet. You are shown Cloudflare's Terms of Service and asked to accept them.
 4. Connects.
@@ -58,13 +61,15 @@ omarchy-shell io.github.shubham-0-0-7.cloudflare-warp open
 
 Setting (in `~/.config/omarchy/shell.json`): `refreshIntervalSec`, default `5`.
 
-## Updating WARP on aarch64
+## Updating WARP
 
-`yay` / `paru` refuse to update `cloudflare-warp-bin` on aarch64 because the AUR package lists x86_64 only. Right-click the bar icon instead. Setup rebuilds only when the AUR has a newer version. To force a rebuild:
+Click **Update or repair WARP** in the panel. Setup rebuilds only when Cloudflare has published a newer version. To force a rebuild:
 
 ```bash
 ~/.config/omarchy/plugins/io.github.shubham-0-0-7.cloudflare-warp/setup --force
 ```
+
+The package has the same name as the AUR `cloudflare-warp-bin`. If `yay` or `paru` offer to update it, skip that and update from the panel instead.
 
 ## Uninstall
 
@@ -86,8 +91,8 @@ rm -rf ~/.cache/omarchy-cloudflare-warp
 
 ## Dependencies and permissions
 
-- The Cloudflare WARP client (`cloudflare-warp-bin`, proprietary, Cloudflare's license), installed by `setup` from the AUR. On aarch64 the source is Cloudflare's official arm64 `.deb` from `pkg.cloudflareclient.com`.
-- `setup` uses `sudo` to install the package and enable `warp-svc`, and installs `base-devel`, `git`, `curl` and `jq` if they are missing.
+- The Cloudflare WARP client (proprietary, Cloudflare's license), packaged by `setup` as `cloudflare-warp-bin` from Cloudflare's official `.deb`. The packaging steps are adapted from the AUR `cloudflare-warp-bin` PKGBUILD.
+- `setup` uses `sudo` to install the package and enable `warp-svc`, and installs `base-devel`, `curl`, `jq` and `gnupg` if they are missing.
 - Registering WARP requires accepting Cloudflare's Terms of Service; `warp-cli` asks you in the terminal.
 - The plugin never edits your configuration. The widget only calls `warp-cli`.
 
@@ -100,5 +105,7 @@ MIT for this plugin. The WARP client itself is Cloudflare's software under its o
 - `WarpPanel.qml`: the bar icon and panel
 - `warp`: helper around `warp-cli` (`status`, `info`, `connect`, `disconnect`, `toggle`, `mode`, `vnet`, `local-network`); prints one-line JSON
 - `setup`: installer / updater
+- `pkg/PKGBUILD.in`, `pkg/cloudflare-warp-bin.install`: the reviewed package build `setup` uses
+- `keys/cloudflare-pkg.gpg`: Cloudflare's package signing key (pinned)
 - `team`: join or switch a Zero Trust team (replaces the device registration after asking)
 - `i18n/en.json`: strings
