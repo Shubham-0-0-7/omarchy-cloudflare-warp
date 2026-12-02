@@ -89,20 +89,24 @@ index_sha=$(awk -v f="$index_path" '
 fetch "$CF_REPO/dists/$CF_SUITE/$index_path" Packages || die "Could not download $index_path."
 echo "$index_sha  Packages" | sha256sum --quiet -c - || die "$index_path does not match the signed checksum. Not installing."
 
-# Newest cloudflare-warp release in the verified index: version, path, SHA256.
+# Newest cloudflare-warp release in the verified index: version, path, SHA256, size.
 latest=$(awk '
   /^Package: /  { pkg = $2 }
   /^Version: /  { ver = $2 }
   /^Filename: / { file = $2 }
   /^SHA256: /   { sha = $2 }
-  /^$/ { if (pkg == "cloudflare-warp") print ver "\t" file "\t" sha; pkg = ver = file = sha = "" }
-  END  { if (pkg == "cloudflare-warp") print ver "\t" file "\t" sha }
+  /^Size: /     { size = $2 }
+  /^$/ { if (pkg == "cloudflare-warp") print ver "\t" file "\t" sha "\t" size; pkg = ver = file = sha = size = "" }
+  END  { if (pkg == "cloudflare-warp") print ver "\t" file "\t" sha "\t" size }
 ' Packages | sort -t $'\t' -k1,1V | tail -n 1)
-IFS=$'\t' read -r pkgver deb_path deb_sha <<<"$latest"
+IFS=$'\t' read -r pkgver deb_path deb_sha deb_size <<<"$latest"
 
 [[ $pkgver =~ ^[0-9]+(\.[0-9]+){1,4}$ ]] || die "Unexpected version in the package index: $pkgver"
 [[ $deb_path =~ ^pool/[A-Za-z0-9._/+-]+_${DEB_ARCH}\.deb$ && $deb_path != *..* ]] || die "Unexpected file in the package index: $deb_path"
 [[ $deb_sha =~ ^[0-9a-f]{64}$ ]] || die "Unexpected checksum in the package index."
+# The signed size bounds the download; 512 MiB is a sanity ceiling.
+[[ $deb_size =~ ^[0-9]{1,9}$ ]] && ((deb_size > 0 && deb_size <= 536870912)) ||
+  die "Unexpected package size in the package index: $deb_size"
 info "Latest release: $pkgver ($DEB_ARCH)"
 info "SHA256 $deb_sha"
 
@@ -130,6 +134,18 @@ else
   else
     step "Installing Cloudflare WARP $want"
   fi
+  # Download the .deb here, bounded by the size in the signed index and by
+  # time, and check it before handing it to makepkg. makepkg finds the file
+  # already present and verifies its SHA256 again before building.
+  deb_file="$PKG-$pkgver.deb"
+  info "Downloading $(basename "$deb_path") ($((deb_size / 1048576)) MiB)"
+  curl -fL --proto '=https' --tlsv1.2 \
+    --max-filesize "$deb_size" --max-time 1800 --speed-limit 1024 --speed-time 60 \
+    -o "$deb_file.part" "$CF_REPO/$deb_path" || die "Could not download the WARP package."
+  [[ $(stat -c %s "$deb_file.part") -eq $deb_size ]] || die "Downloaded package has the wrong size. Not installing."
+  echo "$deb_sha  $deb_file.part" | sha256sum --quiet -c - || die "Downloaded package does not match the signed checksum. Not installing."
+  mv "$deb_file.part" "$deb_file"
+
   makepkg -si --noconfirm --needed
   upgraded=1
 fi

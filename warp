@@ -106,17 +106,13 @@ info() {
     tunnel=null
   fi
 
-  jq -cn \
-    --argjson base "$base" \
-    --argjson registration "$registration" \
-    --argjson organization "$organization" \
-    --argjson settings "$settings" \
-    --argjson modeSwitch "$mode_switch" \
-    --argjson tunnel "$tunnel" \
-    --argjson vnet "$vnet" \
-    --argjson localNet "$local_net" \
-    --argjson splitIps "$split_ips" \
-    --argjson splitHosts "$split_hosts" '
+  # Responses go to jq on stdin (printf is a builtin), never as arguments, so
+  # organization names, hosts and routes stay out of process listings.
+  printf '%s\n' "$base" "$registration" "$organization" "$settings" "$mode_switch" \
+    "$tunnel" "$vnet" "$local_net" "$split_ips" "$split_hosts" |
+  jq -cs '
+    . as [$base, $registration, $organization, $settings, $modeSwitch,
+          $tunnel, $vnet, $localNet, $splitIps, $splitHosts] |
     def str($n): if . == null then "" else tostring | .[0:$n] end;
     def num: if type == "number" then . else null end;
 

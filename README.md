@@ -17,7 +17,7 @@ Then click the cloud icon in the bar. If WARP is not set up yet, a terminal open
 1. Builds `cloudflare-warp-bin` from the PKGBUILD that ships with this plugin (`pkg/PKGBUILD.in`). Nothing downloaded at install time is executed. The `.deb` is Cloudflare's official build for your architecture (arm64 or amd64), checked like this:
    - `InRelease` from `pkg.cloudflareclient.com` must carry a valid signature from Cloudflare's package key. The key ships in `keys/cloudflare-pkg.gpg`, and its fingerprint `C068 A2B5 7717 7519 3CBE 1F2F 6E2D D217 4FA1 C3BA` is pinned in `setup`.
    - The `Packages` index must match the SHA256 in that signed file.
-   - The `.deb` must match the SHA256 in that index. `makepkg` checks this before building.
+   - The `.deb` is downloaded with a size cap taken from the signed index and a time limit, and must match the SHA256 in that index. `makepkg` checks it again before building.
 2. Runs `sudo systemctl enable --now warp-svc`.
 3. Runs `warp-cli registration new` if this device is not registered yet. You are shown Cloudflare's Terms of Service and asked to accept them.
 4. Connects.
